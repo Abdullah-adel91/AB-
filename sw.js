@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mohakaa-static-v7';
+const CACHE_NAME = 'mohakaa-static-v8';
 const ASSETS = [
   './',
   './index.html',

@@ -49,9 +49,18 @@ main{max-width:1100px;margin:22px auto;padding:0 16px 40px}.stats{display:grid;g
     <div class="field duration-field"><label for="duration">مدة التقييم (اختياري)</label><input id="duration" placeholder="مثال: دقيقتين أو 3 دقائق"></div>
     <div id="lookupHint" aria-live="polite"></div>
     <div id="fieldQuestions"></div>
+    <div class="muted" style="margin-top:10px">يكفي اختيار إجابة لسؤال واحد على الأقل. الأسئلة التي لا تجيب عنها لن تُحفظ ولن تظهر في Excel.</div>
     <button class="primary" style="width:100%;margin-top:12px" id="saveEval">حفظ التقييم</button>
    </div>
    <aside class="panel"><h2>آخر التقييمات</h2><div id="recentList"></div><button type="button" class="soft" style="width:100%;margin-top:10px" data-goto="records">عرض جميع التقييمات</button></aside>
+  </div>
+  <div class="panel" style="margin-top:16px;border-color:#f0c8cc">
+   <h2>إنهاء تقييمات اليوم</h2>
+   <div class="muted">يحذف تقييمات اليوم نهائياً من السجل والإحصائيات وملف Excel. تبقى قاعدة الموظفين والأسئلة وبيانات التصدير محفوظة.</div>
+   <div class="row between" style="margin-top:12px;flex-wrap:wrap">
+    <span class="badge" id="todayDeleteCount">0 تقييمات اليوم</span>
+    <button type="button" class="danger" id="clearTodayRecords">حذف تقييمات اليوم والبدء من جديد</button>
+   </div>
   </div>
  </section>
 
@@ -190,7 +199,7 @@ function setPage(p){document.querySelectorAll('.page').forEach(x=>x.classList.ad
 window.setPage=setPage;
 document.querySelectorAll('[data-page]').forEach(button=>button.addEventListener('click',()=>setPage(button.dataset.page)));
 document.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>setPage(button.dataset.goto)));
-function renderStats(){$('todayCount').textContent=db.records.filter(r=>r.dateKey===todayKey()).length;$('totalCount').textContent=db.records.length}
+function renderStats(){const todayTotal=db.records.filter(r=>r.dateKey===todayKey()).length;$('todayCount').textContent=todayTotal;$('totalCount').textContent=db.records.length;if($('todayDeleteCount'))$('todayDeleteCount').textContent=todayTotal+' تقييمات اليوم'}
 function renderFieldQuestions(container='fieldQuestions',rec=null){
  let el=$(container);el.innerHTML='';let qs=rec?rec.questions:db.questions;$('questionCount').textContent=db.questions.length+' أسئلة';
  if(!qs.length){el.innerHTML='<div class="empty">لا توجد أسئلة.</div>';return}
@@ -206,10 +215,11 @@ function renderFieldQuestions(container='fieldQuestions',rec=null){
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('username').addEventListener('input',()=>{let raw=$('username').value.trim(),u=norm(raw),mapped=norm(fullUser(raw));let e=db.employees.find(x=>norm(x.user)===u||norm(x.fullUser)===u||norm(x.user)===mapped||norm(x.fullUser)===mapped);$('lookupHint').className='';if(e){$('empName').value=e.name;$('empId').value=e.id||'';$('lookupHint').className='lookup-ok';$('lookupHint').textContent='✓ تم العثور على الموظف ('+fullUser(raw)+')، وتم تعبئة الاسم والهوية من قاعدة البيانات.'}else if(u){$('empName').value='';$('empId').value='';$('lookupHint').className='lookup-error';$('lookupHint').textContent='لم يتم العثور على '+fullUser(raw)+' في قاعدة الموظفين. تأكد من اليوزر أو أدخل البيانات يدوياً.'}else{$('lookupHint').textContent=''}});
-$('saveEval').onclick=()=>{let user=$('username').value.trim(),name=$('empName').value.trim();if(!user||!name){alert('أدخل اليوزر واسم الموظف.');return}if(!db.questions.length){alert('أضف سؤالاً واحداً على الأقل أولاً.');return}let missing=db.questions.some((q,i)=>!answers[i]);if(missing){alert('أجب عن جميع الأسئلة قبل الحفظ.');return}let now=new Date();db.records.unshift({id:Date.now()+'_'+Math.random().toString(16).slice(2),user,fullUser:fullUser(user),name,empId:$('empId').value.trim(),questions:[...db.questions],answers:db.questions.map((q,i)=>answers[i]),notes:db.questions.map((q,i)=>notes[i]||''),duration:$('duration').value.trim(),department:db.settings.department||'',monitor:db.settings.monitor||'',createdAt:now.toISOString(),dateKey:todayKey(),updatedAt:null});answers={};notes={};$('username').value='';$('empName').value='';$('empId').value='';$('duration').value='';$('lookupHint').textContent='';$('lookupHint').className='';save();renderFieldQuestions();alert('تم حفظ التقييم. يمكنك إضافة الموظف التالي.');};
+$('saveEval').onclick=()=>{let user=$('username').value.trim(),name=$('empName').value.trim();if(!user||!name){alert('أدخل اليوزر واسم الموظف.');return}if(!db.questions.length){alert('أضف سؤالاً واحداً على الأقل أولاً.');return}const answeredIndexes=db.questions.map((q,i)=>i).filter(i=>answers[i]==='yes'||answers[i]==='no');if(!answeredIndexes.length){alert('اختر إجابة لسؤال واحد على الأقل قبل الحفظ.');return}const savedQuestions=answeredIndexes.map(i=>db.questions[i]);const savedAnswers=answeredIndexes.map(i=>answers[i]);const savedNotes=answeredIndexes.map(i=>notes[i]||'');let now=new Date();db.records.unshift({id:Date.now()+'_'+Math.random().toString(16).slice(2),user,fullUser:fullUser(user),name,empId:$('empId').value.trim(),questions:savedQuestions,answers:savedAnswers,notes:savedNotes,duration:$('duration').value.trim(),department:db.settings.department||'',monitor:db.settings.monitor||'',createdAt:now.toISOString(),dateKey:todayKey(),updatedAt:null});answers={};notes={};$('username').value='';$('empName').value='';$('empId').value='';$('duration').value='';$('lookupHint').textContent='';$('lookupHint').className='';save();renderFieldQuestions();alert('تم حفظ التقييم ('+savedQuestions.length+' سؤال). يمكنك إضافة الموظف التالي.');};
 $('addQuestion').onclick=()=>{let q=$('newQuestion').value.trim();if(!q)return alert('اكتب نص السؤال أولاً.');db.questions.push(q);$('newQuestion').value='';save();renderQuestions();renderFieldQuestions()};
 function renderQuestions(){$('questionList').innerHTML=db.questions.length?'':'<div class="empty">لا توجد أسئلة.</div>';db.questions.forEach((q,i)=>{let d=document.createElement('div');d.className='item';d.innerHTML=`<div class="item-title">${i+1}. ${esc(q)}</div><div class="actions"><button class="soft small" data-edit="${i}">تعديل</button><button class="danger small" data-del="${i}">حذف</button></div>`;$('questionList').appendChild(d)});$('questionList').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{let i=+b.dataset.edit,v=prompt('تعديل السؤال',db.questions[i]);if(v&&v.trim()){db.questions[i]=v.trim();save();renderQuestions();renderFieldQuestions()}});$('questionList').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{let i=+b.dataset.del;if(confirm('حذف هذا السؤال من القائمة الحالية؟')){db.questions.splice(i,1);answers={};save();renderQuestions();renderFieldQuestions()}})}
 $('clearQuestions').onclick=()=>{if(confirm('هل تريد مسح جميع الأسئلة الحالية؟ لن تتأثر التقييمات السابقة.')){db.questions=[];answers={};save();renderQuestions();renderFieldQuestions()}};
+$('clearTodayRecords').onclick=()=>{const today=todayKey();const count=db.records.filter(r=>r.dateKey===today).length;if(!count){alert('لا توجد تقييمات محفوظة لليوم.');return}if(!confirm('سيتم حذف '+count+' تقييمات من اليوم نهائياً، وستختفي من جميع التقييمات والإحصائيات وملف Excel. لن تُحذف قاعدة الموظفين أو الأسئلة أو بيانات التصدير. هل تريد المتابعة؟'))return;db.records=db.records.filter(r=>r.dateKey!==today);if(editingId&&!db.records.some(r=>r.id===editingId)){editingId=null;$('editPanel').classList.add('hidden')}save();alert('تم حذف تقييمات اليوم. قاعدة الموظفين والأسئلة ما زالت محفوظة، ويمكنك البدء من جديد.');};
 $('addEmployee').onclick=()=>{let user=$('manualUser').value.trim(),name=$('manualName').value.trim();if(!user||!name)return alert('أدخل اليوزر والاسم.');let old=db.employees.find(x=>norm(x.user)===norm(user));let e={user,name,id:$('manualId').value.trim(),fullUser:fullUser(user)};if(old)Object.assign(old,e);else db.employees.push(e);$('manualUser').value=$('manualName').value=$('manualId').value='';save();renderEmployees()};
 async function parseEmployeeWorkbook(file){
  if(typeof JSZip==='undefined')throw new Error('مكوّن قراءة Excel غير متاح. أعد تحميل الموقع واتصل بالإنترنت أول مرة.');
@@ -335,7 +345,9 @@ $('exportExcel').onclick=()=>{
   const rows=[];
   db.records.slice().reverse().forEach(r=>{
    (r.questions||[]).forEach((question,i)=>{
-    rows.push({date:excelDateSerial(r.dateKey,r.createdAt),name:r.name||'',empId:String(r.empId||''),status:(r.answers||[])[i]==='yes'?'تم الالتزام':(r.answers||[])[i]==='no'?'لم يتم الالتزام':String((r.answers||[])[i]||''),question:question||'',note:((r.notes||[])[i]||''),department:r.department||db.settings?.department||'',monitor:r.monitor||db.settings?.monitor||'',time:new Date(r.createdAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})});
+    const answer=(r.answers||[])[i];
+    if(answer!=='yes'&&answer!=='no')return;
+    rows.push({date:excelDateSerial(r.dateKey,r.createdAt),name:r.name||'',empId:String(r.empId||''),status:answer==='yes'?'تم الالتزام':'لم يتم الالتزام',question:question||'',note:((r.notes||[])[i]||''),department:r.department||db.settings?.department||'',monitor:r.monitor||db.settings?.monitor||'',time:new Date(r.createdAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})});
    });
   });
   if(!rows.length){alert('لا توجد أسئلة محفوظة داخل التقييمات لتصديرها.');return;}
